@@ -24,6 +24,7 @@ from generate_governance_data import generate_catalog, generate_remediation_log
 DATA_DIR = Path(__file__).parent / "data"
 CATALOG_PATH = DATA_DIR / "governance_catalog.csv"
 REMEDIATION_PATH = DATA_DIR / "remediation_log.csv"
+SAMPLE_REAL_DATASET_PATH = DATA_DIR / "sample_real_dataset_titanic.csv"
 
 st.set_page_config(page_title="Enterprise Data Governance Dashboard",
                     layout="wide", page_icon="🛡️")
@@ -62,6 +63,13 @@ if "catalog" not in st.session_state:
 cat_df = st.session_state.catalog
 rem_df = st.session_state.remediation
 
+# A one-shot "flash" message: set it, call st.rerun(), and it survives the
+# rerun because it's read (and cleared) on the *next* run of the script —
+# unlike st.success() called right before st.rerun(), which never gets
+# painted because the rerun interrupts the script before Streamlit renders it.
+if st.session_state.get("flash_message"):
+    st.success(st.session_state.pop("flash_message"))
+
 st.title("🛡️ Enterprise Data Governance Dashboard")
 st.caption("Centralized monitoring of data ownership, quality, classification, and policy compliance.")
 
@@ -94,7 +102,7 @@ with tab_overview:
                             color_discrete_sequence=["#4C6EF5"])
         fig.update_layout(xaxis_title="Overall Quality Score", yaxis_title="Dataset Count",
                            margin=dict(t=10))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     with c2:
         st.markdown("**Compliance Status Breakdown**")
@@ -105,14 +113,14 @@ with tab_overview:
                        color_discrete_map={"Compliant": "#2F9E44", "Non-Compliant": "#E03131",
                                             "Under Review": "#F08C00"})
         fig2.update_layout(margin=dict(t=10))
-        st.plotly_chart(fig2, use_container_width=True)
+        st.plotly_chart(fig2, width="stretch")
 
     st.markdown("**Avg. Data Health Score by Department**")
     dept_health = cat_df.groupby("department")["overall_quality_score"].mean().sort_values().reset_index()
     fig3 = px.bar(dept_health, x="overall_quality_score", y="department", orientation="h",
                    color="overall_quality_score", color_continuous_scale="RdYlGn", range_color=[40, 100])
     fig3.update_layout(margin=dict(t=10), xaxis_title="Avg. Quality Score", yaxis_title="")
-    st.plotly_chart(fig3, use_container_width=True)
+    st.plotly_chart(fig3, width="stretch")
 
 # ---------------------------------------------------------------------------
 # TAB 2 — DATA CATALOG (metadata + ownership + classification tracking)
@@ -139,7 +147,7 @@ with tab_catalog:
 
     st.dataframe(
         filtered.style.background_gradient(subset=["overall_quality_score"], cmap="RdYlGn", vmin=40, vmax=100),
-        use_container_width=True, height=420,
+        width="stretch", height=420,
     )
     st.caption(f"Showing {len(filtered)} of {len(cat_df)} datasets.")
 
@@ -151,12 +159,28 @@ with tab_catalog:
 # ---------------------------------------------------------------------------
 with tab_profiler:
     st.subheader("Live Data Quality Profiler")
-    st.caption("Upload any real-world CSV (e.g. a Kaggle dataset) to compute governance-grade quality KPIs.")
+    st.caption("Upload any real-world CSV to compute governance-grade quality KPIs — "
+               "or try the bundled real dataset below, no upload needed.")
 
-    uploaded = st.file_uploader("Upload a CSV file", type=["csv"])
+    pc1, pc2 = st.columns([1, 2])
+    uploaded = pc1.file_uploader("Upload a CSV file", type=["csv"])
+    use_sample = pc2.button("🚢 Try a real dataset (Titanic passenger records)")
+
+    if "profiler_df" not in st.session_state:
+        st.session_state.profiler_df = None
+        st.session_state.profiler_source = None
+
     if uploaded is not None:
-        df = pd.read_csv(uploaded)
-        st.write(f"Loaded **{df.shape[0]:,} rows × {df.shape[1]} columns**")
+        st.session_state.profiler_df = pd.read_csv(uploaded)
+        st.session_state.profiler_source = uploaded.name
+    elif use_sample:
+        st.session_state.profiler_df = pd.read_csv(SAMPLE_REAL_DATASET_PATH)
+        st.session_state.profiler_source = "Titanic passenger records (real, bundled sample)"
+
+    df = st.session_state.profiler_df
+    if df is not None:
+        st.write(f"Profiling **{st.session_state.profiler_source}** — "
+                 f"**{df.shape[0]:,} rows × {df.shape[1]} columns**")
 
         report, col_report = profile_dataframe(df)
 
@@ -174,16 +198,17 @@ with tab_profiler:
         })
         fig = px.line_polar(radar_df, r="score", theta="dimension", line_close=True, range_r=[0, 100])
         fig.update_traces(fill="toself")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
         st.markdown("**Column-level breakdown**")
         st.dataframe(
             col_report.style.background_gradient(subset=["validity_score"], cmap="RdYlGn", vmin=0, vmax=100),
-            use_container_width=True,
+            width="stretch",
         )
     else:
-        st.info("No file uploaded yet. Try a real dataset — see the README for Kaggle links "
-                "(e.g. Titanic, Melbourne Housing Snapshot) to see the profiler flag real-world issues.")
+        st.info("No dataset loaded yet. Click **Try a real dataset** above for an instant demo, "
+                "or upload your own CSV. See the README for more real-world datasets to try "
+                "(with working links) if you want to explore further.")
 
 # ---------------------------------------------------------------------------
 # TAB 4 — COMPLIANCE & POLICY
@@ -199,7 +224,7 @@ with tab_compliance:
         fig = px.bar(policy_counts, x="count", y="policy", orientation="h",
                       color_discrete_sequence=["#5F3DC4"])
         fig.update_layout(margin=dict(t=10), yaxis_title="")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     with c2:
         st.markdown("**Compliance Status by Classification**")
@@ -208,13 +233,13 @@ with tab_compliance:
                        color_discrete_map={"Compliant": "#2F9E44", "Non-Compliant": "#E03131",
                                             "Under Review": "#F08C00"})
         fig2.update_layout(margin=dict(t=10), xaxis_title="", yaxis_title="Dataset Count")
-        st.plotly_chart(fig2, use_container_width=True)
+        st.plotly_chart(fig2, width="stretch")
 
     st.markdown("**Non-Compliant / Under Review Datasets requiring attention**")
     at_risk = cat_df[cat_df["compliance_status"] != "Compliant"].sort_values("overall_quality_score")
     st.dataframe(at_risk[["dataset_id", "dataset_name", "department", "owner", "classification",
                            "compliance_status", "overall_quality_score", "policy_name"]],
-                 use_container_width=True, height=350)
+                 width="stretch", height=350)
 
 # ---------------------------------------------------------------------------
 # TAB 5 — REMEDIATION WORKFLOW (simulated governance workflow)
@@ -250,7 +275,7 @@ with tab_remediation:
             }
             st.session_state.remediation = pd.concat(
                 [st.session_state.remediation, pd.DataFrame([new_row])], ignore_index=True)
-            st.success(f"Ticket {new_id} created and assigned to {assigned_to}.")
+            st.session_state.flash_message = f"Ticket {new_id} created and assigned to {assigned_to}."
             st.rerun()
 
     st.divider()
@@ -278,5 +303,5 @@ with tab_remediation:
                     st.session_state.remediation.loc[
                         st.session_state.remediation["ticket_id"] == row["ticket_id"], "resolved_date"
                     ] = pd.Timestamp.today().strftime("%Y-%m-%d")
-                st.success("Updated.")
+                st.session_state.flash_message = f"{row['ticket_id']} updated to {new_status}."
                 st.rerun()

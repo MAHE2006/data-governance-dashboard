@@ -40,6 +40,32 @@ CLASS_WEIGHTS = [0.10, 0.40, 0.35, 0.15]
 POLICIES = ["GDPR-Data-Minimization", "CCPA-Consumer-Rights", "SOX-Financial-Controls",
             "HIPAA-PHI-Protection", "Internal-Retention-Policy", "PCI-DSS-Cardholder-Data"]
 
+# Each dataset topic is mapped to the policy that would realistically govern it,
+# instead of assigning a policy at random (e.g. HIPAA only applies to datasets
+# that actually carry health-adjacent data, PCI-DSS only to payment-bearing ones).
+TOPIC_POLICY_MAP = {
+    "Customer Master": "GDPR-Data-Minimization",
+    "Sales Transactions": "PCI-DSS-Cardholder-Data",
+    "Product Catalog": "Internal-Retention-Policy",
+    "Employee Records": "HIPAA-PHI-Protection",       # includes health-benefits enrollment data
+    "Payroll Data": "SOX-Financial-Controls",
+    "Vendor Contracts": "Internal-Retention-Policy",
+    "Marketing Campaigns": "CCPA-Consumer-Rights",
+    "Web Clickstream": "CCPA-Consumer-Rights",
+    "Support Tickets": "Internal-Retention-Policy",
+    "Invoice Records": "SOX-Financial-Controls",
+    "Inventory Levels": "Internal-Retention-Policy",
+    "Shipping Logs": "Internal-Retention-Policy",
+    "Financial Ledger": "SOX-Financial-Controls",
+    "Customer Feedback": "CCPA-Consumer-Rights",
+    "Lead Scoring": "GDPR-Data-Minimization",
+    "Churn Predictions": "GDPR-Data-Minimization",
+    "Subscription Billing": "PCI-DSS-Cardholder-Data",
+    "Audit Trail": "SOX-Financial-Controls",
+    "User Consent Log": "GDPR-Data-Minimization",
+    "Asset Register": "Internal-Retention-Policy",
+}
+
 OWNERS = ["A. Menon", "R. Fernandes", "S. Khan", "P. Iyer", "J. Thompson",
           "L. Rodriguez", "M. Chen", "K. Osei", "D. Novak", "T. Yamamoto"]
 
@@ -69,6 +95,7 @@ def _random_date(start_days_ago: int, end_days_ago: int) -> str:
 def generate_catalog(n_datasets: int = 60) -> pd.DataFrame:
     rows = []
     for i in range(1, n_datasets + 1):
+        topic = RNG.choice(DATASET_TOPICS)
         dept = RNG.choice(DEPARTMENTS)
         classification = RNG.choice(CLASSIFICATIONS, p=CLASS_WEIGHTS)
         pii_flag = "Y" if classification in ("Confidential", "Restricted") and RNG.random() < 0.7 else "N"
@@ -101,7 +128,7 @@ def generate_catalog(n_datasets: int = 60) -> pd.DataFrame:
 
         rows.append({
             "dataset_id": f"DS-{i:04d}",
-            "dataset_name": f"{RNG.choice(DATASET_TOPICS)} - {dept}",
+            "dataset_name": f"{topic} - {dept}",
             "department": dept,
             "owner": RNG.choice(OWNERS),
             "steward": f"Data Steward - {dept}",
@@ -115,7 +142,7 @@ def generate_catalog(n_datasets: int = 60) -> pd.DataFrame:
             "uniqueness_score": round(uniqueness, 1),
             "overall_quality_score": overall,
             "compliance_status": compliance,
-            "policy_name": RNG.choice(POLICIES),
+            "policy_name": TOPIC_POLICY_MAP[topic],
             "row_count": int(RNG.integers(500, 5_000_000)),
             "retention_period_days": int(RNG.choice([365, 730, 1095, 1825, 2555])),
             "last_reviewed_date": _random_date(180, 1),
@@ -133,6 +160,7 @@ def generate_remediation_log(catalog: pd.DataFrame) -> pd.DataFrame:
     for _, ds in needs_ticket.iterrows():
         n_issues = RNG.integers(1, 3)
         for _ in range(n_issues):
+            issue_type = RNG.choice(ISSUE_TYPES)
             severity = RNG.choice(SEVERITIES, p=SEVERITY_WEIGHTS)
             status = ds["remediation_status"] if ds["remediation_status"] != "None" else "Open"
             created = _random_date(90, 5)
@@ -144,9 +172,9 @@ def generate_remediation_log(catalog: pd.DataFrame) -> pd.DataFrame:
                 "ticket_id": f"TCK-{ticket_no:05d}",
                 "dataset_id": ds["dataset_id"],
                 "dataset_name": ds["dataset_name"],
-                "issue_type": RNG.choice(ISSUE_TYPES),
+                "issue_type": issue_type,
                 "severity": severity,
-                "description": f"{RNG.choice(ISSUE_TYPES)} detected during automated scan of '{ds['dataset_name']}'.",
+                "description": f"{issue_type} detected during automated scan of '{ds['dataset_name']}'.",
                 "assigned_to": ds["steward"],
                 "status": status,
                 "created_date": created,

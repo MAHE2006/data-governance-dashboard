@@ -15,6 +15,21 @@ Import and use directly:
 
     from quality_engine import profile_dataframe
     report, column_report = profile_dataframe(df)
+
+KNOWN LIMITATIONS (heuristic, not domain validation):
+  - Validity checks are pattern/statistics based (regex, IQR outliers,
+    placeholder-token detection). They do not understand business rules
+    (e.g. "shipped_date must be after order_date") or units.
+  - The IQR outlier check flags statistically extreme values; it cannot
+    tell a genuine extreme value apart from a typo'd one.
+  - Date parsing uses pandas' format inference. Ambiguous formats such as
+    01/02/2024 (could be 1 Feb or 2 Jan) are parsed, not flagged — pandas
+    silently picks one interpretation, which this engine cannot detect.
+  - Placeholder/sentinel detection only catches a fixed list of common
+    disguised-null tokens (e.g. "n/a", "unknown", "999"); custom sentinels
+    specific to a source system won't be recognized automatically.
+  A dataset can therefore still score close to 100% while containing
+  issues these heuristics are not designed to catch.
 """
 
 from __future__ import annotations
@@ -23,6 +38,15 @@ import numpy as np
 import pandas as pd
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+# Common disguised-null / placeholder tokens that look like "real" values but
+# actually represent missing data. Without this, a column full of "Unknown"
+# or "N/A" strings looks 100% complete and 100% valid.
+PLACEHOLDER_TOKENS = {
+    "na", "n/a", "n.a.", "none", "null", "nil", "nan", "unknown", "-", "--",
+    "?", "#n/a", "missing", "tbd", "n/a ", "not available", "not provided",
+    "999", "9999", "-1", "0000-00-00",
+}
 
 WEIGHTS = {
     "completeness": 0.30,
@@ -47,8 +71,26 @@ def _uniqueness(df: pd.DataFrame) -> float:
     return round(100 * (1 - dup_ratio), 2)
 
 
+def _is_placeholder(series: pd.Series) -> pd.Series:
+    """True where a non-null value is actually a disguised-null placeholder."""
+    normalized = series.astype(str).str.strip().str.lower()
+    return normalized.isin(PLACEHOLDER_TOKENS)
+
+
+def _iqr_outlier_mask(values: pd.Series) -> pd.Series:
+    """Flags values far outside the interquartile range (Tukey's fences,
+    widened to 3x IQR so only extreme outliers are flagged, not just spread)."""
+    q1, q3 = values.quantile(0.25), values.quantile(0.75)
+    iqr = q3 - q1
+    if iqr == 0 or pd.isna(iqr):
+        return pd.Series(False, index=values.index)
+    lower, upper = q1 - 3 * iqr, q3 + 3 * iqr
+    return (values < lower) | (values > upper)
+
+
 def _column_validity(series: pd.Series) -> float:
-    """Heuristic validity check per column based on inferred semantics."""
+    """Heuristic validity check per column based on inferred semantics.
+    See the module docstring for what this can and cannot catch."""
     non_null = series.dropna()
     if non_null.empty:
         return 0.0
@@ -65,16 +107,26 @@ def _column_validity(series: pd.Series) -> float:
         parsed = pd.to_datetime(non_null, errors="coerce")
         return round(100 * parsed.notna().mean(), 2)
 
-    # Numeric columns: flag negative values in fields that should be >= 0
+    # ID-like columns: should be unique identifiers; duplicates are invalid
+    if "id" in name.split("_") or name.endswith("id") or name == "id":
+        valid = ~non_null.duplicated(keep=False)
+        return round(100 * valid.mean(), 2)
+
+    # Numeric columns
     if pd.api.types.is_numeric_dtype(series):
+        valid = pd.Series(True, index=non_null.index)
         if any(k in name for k in ["age", "price", "amount", "qty", "quantity",
                                     "count", "score", "salary", "revenue"]):
-            valid = non_null >= 0
-            return round(100 * valid.mean(), 2)
-        return 100.0  # numeric with no obvious constraint -> treat as valid
+            valid &= non_null >= 0
+        # Flag statistical outliers regardless of column name — a numeric
+        # column with no naming hint is no longer treated as automatically valid.
+        valid &= ~_iqr_outlier_mask(non_null)
+        return round(100 * valid.mean(), 2)
 
-    # Categorical/text: valid if non-empty string after stripping whitespace
-    valid = non_null.astype(str).str.strip().ne("")
+    # Categorical/text: valid if non-empty and not a disguised-null placeholder
+    non_empty = non_null.astype(str).str.strip().ne("")
+    not_placeholder = ~_is_placeholder(non_null)
+    valid = non_empty & not_placeholder
     return round(100 * valid.mean(), 2)
 
 

@@ -2,7 +2,7 @@
 
 A Python-based dashboard for monitoring enterprise data quality, exploring governance metadata, tracking compliance indicators, and managing remediation workflows.
 
-**Live Demo - https://data-governance-dashboard-bhdq45av4er6i2faashnqu.streamlit.app/)** 
+**Live Demo - https://data-governance-dashboard-bhdq45av4er6i2faashnqu.streamlit.app/**
 
 **GitHub Repository - https://github.com/MAHE2006/data-governance-dashboard**
 
@@ -67,6 +67,20 @@ python generate_governance_data.py
 streamlit run app.py
 ```
 
+## Using a Real Dataset
+
+The **Data Catalog**, **Compliance & Policy**, and **Remediation** tabs are built on synthetic enterprise metadata by design — a real company's data-ownership and compliance records aren't public, so they're generated (with each ticket's issue type kept consistent between its fields, and each policy tag mapped to a data type it plausibly governs). This is stated as illustrative, not a real audit.
+
+The **Quality Profiler** tab, however, is a real engine and now ships with a one-click real dataset: click **"Try a real dataset"** to profile the actual Titanic passenger manifest (891 real passenger records, with genuine missing `Age`/`Cabin`/`Embarked` values) with no upload needed. You can also upload any CSV of your own, or try another public dataset, for example:
+
+- [Titanic — Kaggle competition data](https://www.kaggle.com/competitions/titanic/data)
+- [Melbourne Housing Snapshot](https://www.kaggle.com/datasets/dansbecker/melbourne-housing-snapshot)
+
+## Known Limitations
+
+- **Governance catalog data is synthetic** (see above) — ownership, compliance status, and policy tags are illustrative, not drawn from a real system of record.
+- **Validity scoring is heuristic, not domain-aware.** It checks regex patterns (emails), parseability (dates), ID-column duplicates, numeric outliers (IQR-based), and a fixed list of disguised-null placeholders (`"N/A"`, `"unknown"`, `"999"`, etc.). It cannot verify business rules (e.g. "ship date must follow order date"), units, or custom sentinel values specific to a source system, so even a cleaned dataset will rarely hit a perfect 100%, and a messy one can still score reasonably if its issues fall outside these checks. See the docstring in `quality_engine.py` for the full list of what it does and doesn't catch.
+
 ## Project Status
 
-Deployed working demo. The application uses synthetic governance data, and its compliance indicators are illustrative rather than a formal regulatory compliance assessment. I have also uploaded Screenshots of the deployed app. I have used "Flats dataset" from Kaggle to show the demo for Live Data Quality profiler.
+Deployed working demo. I have also uploaded screenshots of the deployed app.
