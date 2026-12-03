@@ -1,5 +1,5 @@
-streamlit>=1.40
 pandas>=2.0
 numpy>=1.24
-plotly>=5.20
-matplotlib>=3.8
+pytest>=7.0
+# Only needed if you feed an .xlsx file (the UCI download) to the adapter:
+openpyxl>=3.1
